@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Букет</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #0b0c12;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .canvas {
+    position: relative;
+    width: 70ch;
+    height: 40em;
+    font-family: "Menlo", "Consolas", "DejaVu Sans Mono", monospace;
+    font-size: clamp(6px, 1.9vw, 13px);
+    line-height: 1em;
+  }
+  pre {
+    position: absolute;
+    left: 0;
+    top: 0;
+    margin: 0;
+    font: inherit;
+    white-space: pre;
+    animation: sway var(--dur, 4s) ease-in-out var(--delay, 0s) infinite alternate;
+  }
+  .static { animation: none; }
+  i { font-style: normal; }
+  @keyframes sway {
+    from { transform: rotate(calc(var(--amp, 2deg) * -1)); }
+    to   { transform: rotate(var(--amp, 2deg)); }
+  }
+
+  #splash {
+    position: fixed;
+    inset: 0;
+    background: #0b0c12;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    transition: opacity 1.2s ease;
+    cursor: pointer;
+  }
+  #splash.hide { opacity: 0; pointer-events: none; }
+  #splash p {
+    margin: 0;
+    padding: 0 20px;
+    text-align: center;
+    font-family: "Trebuchet MS", Verdana, sans-serif;
+    font-size: clamp(18px, 4.5vw, 34px);
+    color: #ff8fc7;
+    letter-spacing: 0.04em;
+    opacity: 0;
+    animation: fadeIn 1.6s ease forwards 0.3s;
+  }
+  @keyframes fadeIn { to { opacity: 1; } }
+  .canvas { opacity: 0; transition: opacity 1.5s ease; }
+  .canvas.show { opacity: 1; }
+
+  .wish {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 6vh;
+    margin: 0;
+    text-align: center;
+    font-family: "Trebuchet MS", Verdana, sans-serif;
+    font-size: clamp(18px, 4.6vw, 30px);
+    color: #d9e6c8;
+    letter-spacing: 0.05em;
+    opacity: 0;
+    transition: opacity 1.5s ease 0.8s;
+  }
+  .wish.show { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    pre { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div id="splash"><p>Цветы, которые не завянут</p></div>
+<p class="wish" id="wish">Ценю тебя</p>
+<div class="canvas" id="canvas" role="img" aria-label="Букет из цветов"></div>
+
+<script>
+  const COLS = 70, ROWS = 40;
+  const BX = 35, BASE = 33;          // pivot column and row where stems meet
+  const GREEN = "#5cff3a", LIGHT_GREEN = "#b8ff9a";
+  const PINK = "#ff8fc7", CENTER = "#ffe066";
+  const PET = ["%", "=", "%", "≡", "=", "%", "#", "="];
+
+  const newGrid = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+  const put = (g, c, r, ch, color) => {
+    c = Math.round(c); r = Math.round(r);
+    if (r >= 0 && r < ROWS && c >= 0 && c < COLS) g[r][c] = { ch, color };
+  };
+
+  // Round flower head. Visual units: 1 column = 1, 1 row = 2.
+  function drawHead(g, f) {
+    const { cx, cy, R, color, seed } = f;
+    for (let r = Math.floor(cy - R / 2) - 1; r <= Math.ceil(cy + R / 2) + 1; r++) {
+      for (let c = Math.floor(cx - R) - 1; c <= Math.ceil(cx + R) + 1; c++) {
+        const dx = c - cx, dy = (r - cy) * 2;
+        const d = Math.hypot(dx, dy) / R;
+        if (d > 1) continue;
+        let ch, col = color;
+        if (d <= 0.22) { ch = "@"; col = CENTER; }
+        else if (d > 0.82) { ch = (c + r) % 2 ? "'" : "o"; }
+        else ch = PET[(c * 3 + r * 2 + seed) % PET.length];
+        put(g, c, r, ch, col);
+      }
+    }
+  }
+
+  // Stem: double line from the head down to the base
+  function drawStem(g, f) {
+    const r0 = f.cy + f.R / 2;
+    for (let r = Math.round(r0); r <= BASE; r++) {
+      const t = (r - r0) / (BASE - r0);
+      const c = f.cx + (BX - f.cx) * t;
+      put(g, c, r, "║", GREEN);
+    }
+  }
+
+  // Leaf: filled ellipse with diagonal hatching and a light vein
+  function drawLeaf(g, lx, ly, ang, L, W) {
+    const cos = Math.cos(ang), sin = Math.sin(ang);
+    const HATCH = ["/", "/", "x", "\\", "x"];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const dx = c - lx, dy = r * 2 - ly;
+        const u = dx * cos + dy * sin;
+        const v = -dx * sin + dy * cos;
+        if ((u / L) ** 2 + (v / W) ** 2 > 1) continue;
+        const ch = Math.abs(v) < 0.8 ? "|" : HATCH[(c * 2 + r * 3) % HATCH.length];
+        const col = Math.abs(v) < 0.8 ? LIGHT_GREEN : GREEN;
+        put(g, c, r, ch, col);
+      }
+    }
+  }
+
+  // Filled ellipse in visual units, used for the ribbon bow
+  function drawBlob(g, cx, cy, rx, ry, ch, color) {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const dx = c - cx, dy = (r - cy) * 2;
+        if ((dx / rx) ** 2 + (dy / ry) ** 2 <= 1) put(g, c, r, ch, color);
+      }
+    }
+  }
+
+  function toHTML(g) {
+    return g.map(row => row.map(cell => {
+      if (!cell) return " ";
+      const ch = cell.ch === "<" ? "&lt;" : cell.ch === "&" ? "&amp;" : cell.ch;
+      return `<i style="color:${cell.color}">${ch}</i>`;
+    }).join("")).join("\n");
+  }
+
+  const canvas = document.getElementById("canvas");
+  const addLayer = (g, cls = "") => {
+    const el = document.createElement("pre");
+    el.className = cls;
+    el.innerHTML = toHTML(g);
+    canvas.appendChild(el);
+    return el;
+  };
+
+  // Static layer: leaves and ribbon
+  const foliage = newGrid();
+  const baseX = BX, baseY = BASE * 2;
+  [-165, -140, -115, -90, -65, -40, -15].forEach(deg => {
+    const a = deg * Math.PI / 180;
+    const L = 15, W = 4.5;
+    const lx = baseX + Math.cos(a) * L * 0.85;
+    const ly = baseY + Math.sin(a) * L * 0.85;
+    drawLeaf(foliage, lx, ly, a, L, W);
+  });
+  drawBlob(foliage, 29, 31, 5, 4, "%", PINK);
+  drawBlob(foliage, 41, 31, 5, 4, "%", PINK);
+  for (let r = 33; r <= 38; r++) {
+    put(foliage, 34 - (r - 33) * 0.3, r, "/", PINK);
+    put(foliage, 36 + (r - 33) * 0.3, r, "\\", PINK);
+  }
+  addLayer(foliage, "static");
+
+  // Flowers: each one sways around the bouquet base
+  const flowers = [
+    { cx: 14, cy: 17, R: 7, color: "#ffe066", seed: 0, amp: 6, dur: 2.6, delay: -0.4 },
+    { cx: 22, cy: 8,  R: 8, color: "#ff7ab8", seed: 1, amp: 5, dur: 2.4, delay: -1.2 },
+    { cx: 36, cy: 5,  R: 8, color: "#f4ffd1", seed: 2, amp: 5.5, dur: 2.9, delay: -2.0 },
+    { cx: 50, cy: 8,  R: 8, color: "#ff3b3b", seed: 3, amp: 4.5, dur: 2.2, delay: -0.8 },
+    { cx: 33, cy: 16, R: 9, color: "#ff9ccd", seed: 4, amp: 4, dur: 2.8, delay: -2.6 },
+    { cx: 52, cy: 17, R: 7, color: "#b9a7ff", seed: 5, amp: 5, dur: 2.5, delay: -1.6 },
+    { cx: 62, cy: 16, R: 6, color: "#ffd23f", seed: 6, amp: 6, dur: 3.0, delay: -0.2 }
+  ];
+
+  flowers.forEach(f => {
+    const g = newGrid();
+    drawStem(g, f);
+    drawHead(g, f);
+    const el = addLayer(g);
+    el.style.setProperty("--amp", f.amp + "deg");
+    el.style.setProperty("--dur", f.dur + "s");
+    el.style.setProperty("--delay", f.delay + "s");
+    el.style.transformOrigin = `${BX + 0.5}ch ${BASE + 0.5}em`;
+  });
+
+  const splash = document.getElementById("splash");
+  const hideSplash = () => {
+    splash.classList.add("hide");
+    canvas.classList.add("show");
+    document.getElementById("wish").classList.add("show");
+  };
+  splash.addEventListener("click", hideSplash);
+  setTimeout(hideSplash, 3500);
+</script>
+</body>
+</html>
